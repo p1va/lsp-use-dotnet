@@ -20,6 +20,7 @@ public class ApplicationService : IApplicationService
     private readonly LanguageIdMapper _languageIdMapper;
     private readonly LspConfigurationService _lspConfigurationService;
     private System.Text.Json.Nodes.JsonNode? _serverCapabilities;
+    private readonly HashSet<string> _preloadedFiles = new(StringComparer.OrdinalIgnoreCase);
 
     private ILspClient LanguageServer =>
         _manager.Client ?? throw new InvalidOperationException("LSP client not initialized");
@@ -145,7 +146,66 @@ public class ApplicationService : IApplicationService
             );
         }
 
+        // Open preload files to maintain project context for language servers that need it
+        await OpenPreloadFilesAsync(cancellationToken);
+
         _logger.LogDebug("Initialization completed");
+    }
+
+    /// <summary>
+    /// Opens preload files defined in the LSP configuration to maintain project context.
+    /// These files remain open throughout the LSP session to ensure workspace features 
+    /// like symbol search remain functional for language servers that require it.
+    /// </summary>
+    private async Task OpenPreloadFilesAsync(CancellationToken cancellationToken)
+    {
+        var profileName = _config.ProfileName;
+        if (string.IsNullOrEmpty(profileName))
+        {
+            _logger.LogDebug("No profile name configured, skipping preload files");
+            return;
+        }
+
+        var resolver = await _lspConfigurationService.CreateResolverAsync();
+        var lspProfile = resolver.GetProfile(profileName);
+        
+        if (lspProfile?.PreloadFiles == null || lspProfile.PreloadFiles.Length == 0)
+        {
+            _logger.LogDebug("No preload files configured for profile {ProfileName}", profileName);
+            return;
+        }
+
+        _logger.LogInformation("Opening {Count} preload files to maintain project context", 
+            lspProfile.PreloadFiles.Length);
+
+        foreach (var preloadFile in lspProfile.PreloadFiles)
+        {
+            try
+            {
+                // Convert relative path to absolute path within workspace
+                var absolutePath = Path.IsPathRooted(preloadFile) 
+                    ? preloadFile 
+                    : Path.Combine(_config.WorkingDirectory, preloadFile);
+
+                if (!File.Exists(absolutePath))
+                {
+                    _logger.LogWarning("Preload file not found: {FilePath}", absolutePath);
+                    continue;
+                }
+
+                var fileUri = new Uri(absolutePath);
+                await OpenFileOnLspAsync(fileUri, cancellationToken);
+                _preloadedFiles.Add(absolutePath);
+
+                _logger.LogDebug("Opened preload file: {FilePath}", absolutePath);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to open preload file: {FilePath}", preloadFile);
+            }
+        }
+
+        _logger.LogInformation("Successfully opened {Count} preload files", _preloadedFiles.Count);
     }
 
     private bool IsWorkspaceReady()
@@ -736,18 +796,55 @@ public class ApplicationService : IApplicationService
         // Ensure file exists and gets its absolute URI
         EnsureFileExists(filePath, out var absoluteFileUri);
 
-        // Open the file on the LSP
-        await OpenFileOnLspAsync(absoluteFileUri, cancellationToken);
+        var isPreloadedFile = _preloadedFiles.Contains(absoluteFileUri.LocalPath);
 
-        try
+        if (isPreloadedFile)
         {
-            // Perform action on file
-            return await operation(absoluteFileUri);
+            _logger.LogDebug("File is preloaded, using didChange pattern: {FilePath}", filePath);
+            
+            // For preloaded files, we use didChange to signal activity, then close and reopen
+            // This prevents the LSP from complaining about multiple didOpen calls
+            try
+            {
+                // Signal file activity with didChange (empty change)
+                await LanguageServer.NotifyAsync("textDocument/didChange", new
+                {
+                    textDocument = new
+                    {
+                        uri = absoluteFileUri.ToString(),
+                        version = 1
+                    },
+                    contentChanges = Array.Empty<object>()
+                }, cancellationToken);
+
+                // Close and reopen to ensure fresh state
+                await CloseFileOnLspAsync(absoluteFileUri, cancellationToken);
+                await OpenFileOnLspAsync(absoluteFileUri, cancellationToken);
+
+                // Perform action on file
+                return await operation(absoluteFileUri);
+            }
+            finally
+            {
+                // Reopen the preloaded file to maintain project context
+                await OpenFileOnLspAsync(absoluteFileUri, cancellationToken);
+            }
         }
-        finally
+        else
         {
-            // Close file on LSP
-            await CloseFileOnLspAsync(absoluteFileUri, cancellationToken);
+            // Standard file lifecycle for non-preloaded files
+            await OpenFileOnLspAsync(absoluteFileUri, cancellationToken);
+
+            try
+            {
+                // Perform action on file
+                return await operation(absoluteFileUri);
+            }
+            finally
+            {
+                // Close file on LSP
+                await CloseFileOnLspAsync(absoluteFileUri, cancellationToken);
+            }
         }
     }
 

@@ -6,13 +6,7 @@
     },
     "csharp": {
       "command": "lsp-use",
-      "args": [
-        "--lsp",
-        "csharp",
-        "--sln",
-        "lsp-use.sln",
-        "--log-level=Trace"
-      ]
+      "args": []
     }
   }
 }

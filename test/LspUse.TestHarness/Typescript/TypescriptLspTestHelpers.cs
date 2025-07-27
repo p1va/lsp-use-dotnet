@@ -18,21 +18,24 @@ internal static class TypescriptLspTestHelpers
     internal static async Task<LspTestContext> StartAsync(
         ITestOutputHelper outputHelper)
     {
-        // Launch server process -----------------------------
+        const string repo = "/home/truelayer/Repo/app-link-explorer";
+
         var psi = new ProcessStartInfo
         {
-            FileName = "typescript-language-server",
+            FileName = "/home/truelayer/.nvm/versions/node/v22.14.0/bin/typescript-language-server",
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            WorkingDirectory = repo,
         };
 
         psi.ArgumentList.Add("--stdio");
 
         var proc = Process.Start(psi) ??
                    throw new InvalidOperationException("Failed to spawn LSP server");
-        proc.ErrorDataReceived += (_, e) => outputHelper.WriteLine("[stderr] " + e.Data);
+
+        proc.ErrorDataReceived += (_, e) => outputHelper.WriteLine("[STDERR] " + e.Data);
         proc.BeginErrorReadLine();
 
         var windowHandler = new WindowNotificationHandler();
@@ -41,6 +44,7 @@ internal static class TypescriptLspTestHelpers
         var workspaceHandler = new WorkspaceNotificationHandler();
         var capabilityRegistrationHandler = new ClientCapabilityRegistrationHandler();
         var defaultNotificationHandler = new DefaultNotificationHandler();
+        var defaultRequestHandler = new DefaultRequestHandler();
 
         var lsp = new JsonRpcLspClient(proc.StandardInput.BaseStream,
             proc.StandardOutput.BaseStream,
@@ -51,24 +55,23 @@ internal static class TypescriptLspTestHelpers
                 workspaceHandler,
                 capabilityRegistrationHandler,
                 defaultNotificationHandler,
+                defaultRequestHandler,
             ]
         );
-
-        // LSP initialize handshake -------------------------
-        // We build an anonymous capabilities object so we can include the
-        // pull-diagnostic capability (textDocument/diagnostic &
-        // workspace/diagnostic) which does not exist in the 17.2 protocol
-        // DTO package. Roslyn will read the JSON properties it recognises and
-        // ignore the rest.
 
         var serverCapabilities = await lsp.InitializeAsync(new
             {
                 processId = Environment.ProcessId,
-                rootUri = new Uri("/path/to/repo"),
+                rootUri = new Uri(repo),
                 capabilities = new
                 {
-                    workspace = new
+                    workspaceFolders = new[]
                     {
+                        new
+                        {
+                            uri = new Uri(repo),
+                            name = repo,
+                        },
                     },
                     textDocument = new
                     {

@@ -115,8 +115,13 @@ public class YamlLspConfigurationLoader : ILspConfigurationLoader
                     {
                         ".jsx", "javascriptreact"
                     },
+                    {
+                        ".json", "json"
+                    },
                 },
                 WorkspaceFiles = ["package.json", "tsconfig.json",],
+                // Keep package.json open to maintain TypeScript project context
+                PreloadFiles = ["tailwind.config.ts",],
                 Diagnostics = DiagnosticsSettings.PushDefaults,
                 Symbols = new SymbolsSettings
                 {

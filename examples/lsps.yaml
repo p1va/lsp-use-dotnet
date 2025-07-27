@@ -26,6 +26,7 @@ lsps:
       # Config files
       ".json": "json"               # JSON configuration
     workspace_files: ["package.json", "tsconfig.json"]
+    preload_files: ["tailwind.config.ts"]  # Files to keep open to maintain project context
     diagnostics:
       strategy: "push"              # TypeScript sends diagnostics via notifications
       wait_timeout_ms: 3000         # Wait 3 seconds for diagnostics after file operations
@@ -88,6 +89,22 @@ lsps:
       GOCACHE: "/home/your/.cache/go-build/"
       GOMODCACHE: "/home/your/go/pkg/mod/"
       
+# ==============================================================================
+# Preload Files Configuration:
+# ==============================================================================
+# Some language servers (like TypeScript) require at least one file to be open
+# to maintain project context and enable workspace-wide symbol search.
+#
+# preload_files: ["file1.ts", "file2.js"]  # Files to keep open during LSP session
+#
+# Common strategies:
+# - TypeScript: ["tailwind.config.ts", "vite.config.ts"] (config files that trigger project load)
+# - JavaScript: ["package.json"] (if the LSP accepts JSON files)
+# - React: ["src/App.tsx"] (main component files)
+#
+# These files will be opened during LSP initialization and kept open throughout
+# the session to ensure workspace features like symbol search remain functional.
+
 # ==============================================================================
 # Symbol Filtering Configuration:
 # ==============================================================================

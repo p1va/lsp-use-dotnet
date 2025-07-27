@@ -149,6 +149,25 @@ rootCommand.SetAction(async (parseResult, cancellationToken) =>
                 profile = resolver.GetProfile(resolvedLsp);
         }
 
+        // Auto-detect solution file for C# if none provided
+        if (profile != null && resolvedLsp == "csharp" && solution == null)
+        {
+            var solutionFiles = Directory.GetFiles(workspace.FullName, "*.sln", SearchOption.TopDirectoryOnly);
+            if (solutionFiles.Length == 1)
+            {
+                solution = new FileInfo(solutionFiles[0]);
+            }
+            else if (solutionFiles.Length > 1)
+            {
+                Console.Error.WriteLine($"⚠️  Multiple .sln files found. Please specify --sln <path>");
+                foreach (var sln in solutionFiles)
+                {
+                    Console.Error.WriteLine($"   - {Path.GetFileName(sln)}");
+                }
+                return 1;
+            }
+        }
+
         // Fallback validation for backward compatibility
         if (profile == null)
         {
@@ -221,6 +240,10 @@ static void DisplayColoredHelp(string configPath, string logDirectory)
     Console.WriteLine();
     Console.WriteLine();
 
+    // Show auto-detection info for current directory
+    ShowAutoDetectionInfo();
+
+    Console.WriteLine();
     Console.WriteLine("  💡 Example configuration:");
     Console.WriteLine("    lsps:");
     Console.WriteLine("      typescript:");
@@ -229,6 +252,65 @@ static void DisplayColoredHelp(string configPath, string logDirectory)
     Console.WriteLine("          \".ts\": \"typescript\"");
     Console.WriteLine("          \".tsx\": \"typescriptreact\"");
     Console.WriteLine("        workspace_files: [\"package.json\", \"tsconfig.json\"]");
+}
+
+// Show auto-detection information for current directory
+static void ShowAutoDetectionInfo()
+{
+    try
+    {
+        var workspace = Directory.GetCurrentDirectory();
+        
+        // Create a temporary resolver to perform detection
+        var tempServices = new ServiceCollection()
+            .AddLogging(builder => builder
+                .AddConsole()
+                .SetMinimumLevel(LogLevel.Warning)
+            )
+            .AddSingleton<ILspConfigurationLoader, YamlLspConfigurationLoader>()
+            .AddSingleton<LspConfigurationService>()
+            .BuildServiceProvider();
+
+        var configService = tempServices.GetRequiredService<LspConfigurationService>();
+        var resolver = configService.CreateResolverAsync().GetAwaiter().GetResult();
+
+        var detectedLsp = resolver.AutoDetectLsp(workspace);
+        
+        Console.Write("  🤖 Auto-detection: ");
+        if (detectedLsp != null)
+        {
+            WriteColored($"{detectedLsp}", ConsoleColor.Green);
+            Console.Write(" detected");
+            
+            // Show solution files for C#
+            if (detectedLsp == "csharp")
+            {
+                var solutionFiles = Directory.GetFiles(workspace, "*.sln", SearchOption.TopDirectoryOnly);
+                if (solutionFiles.Length == 1)
+                {
+                    Console.Write(" (");
+                    WriteColored(Path.GetFileName(solutionFiles[0]), ConsoleColor.Yellow);
+                    Console.Write(")");
+                }
+                else if (solutionFiles.Length > 1)
+                {
+                    Console.Write(" (");
+                    WriteColored($"{solutionFiles.Length} .sln files", ConsoleColor.Yellow);
+                    Console.Write(")");
+                }
+            }
+        }
+        else
+        {
+            WriteColored("No language detected", ConsoleColor.Red);
+        }
+        Console.WriteLine();
+    }
+    catch
+    {
+        // Silently fail if detection fails during help
+        Console.WriteLine("  🤖 Auto-detection: Unable to detect");
+    }
 }
 
 // Helper method for colored console output
@@ -428,13 +510,21 @@ static async Task<int> RunApplication(DirectoryInfo workspace,
         .CreateLogger<Program>();
 
     logger.LogInformation(
-        "Starting application with workspace: {Workspace}, solution: {Solution}, projects: {Projects}",
+        "Starting LSP-Use with LSP: {LspName}, workspace: {Workspace}, solution: {Solution}, projects: {Projects}",
+        lspName,
         workspace.FullName,
         csharpSolution?.FullName ?? "(none)",
         csharpProjects != null
             ? string.Join(", ", csharpProjects.Select(p => p.FullName))
             : "(none)"
     );
+
+    // Log detection details for debugging
+    logger.LogDebug("Detection details: Workspace={Workspace}", workspace.FullName);
+    if (csharpSolution != null)
+    {
+        logger.LogInformation("Auto-detected solution: {SolutionFile}", csharpSolution.Name);
+    }
 
     try
     {
