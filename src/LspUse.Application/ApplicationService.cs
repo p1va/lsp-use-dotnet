@@ -325,10 +325,13 @@ public class ApplicationService : IApplicationService
 
                     var locations = definitions.Select(x => x.ToSymbolLocation());
                     var enrichedLocations = await locations.EnrichWithTextAsync(cancellationToken);
+                    var cursorInfo = GetCursorInfo(request.FilePath, request.Position);
 
                     return new GoToSuccess
                     {
                         Locations = enrichedLocations,
+                        DebugContext = cursorInfo.DebugContext,
+                        SymbolName = cursorInfo.SymbolName,
                     };
                 },
                 cancellationToken
@@ -380,10 +383,13 @@ public class ApplicationService : IApplicationService
 
                     var locations = typeDefinitions.Select(x => x.ToSymbolLocation());
                     var enrichedLocations = await locations.EnrichWithTextAsync(cancellationToken);
+                    var cursorInfo = GetCursorInfo(request.FilePath, request.Position);
 
                     return new GoToSuccess
                     {
                         Locations = enrichedLocations,
+                        DebugContext = cursorInfo.DebugContext,
+                        SymbolName = cursorInfo.SymbolName,
                     };
                 },
                 cancellationToken
@@ -435,10 +441,13 @@ public class ApplicationService : IApplicationService
 
                     var locations = implementations.Select(x => x.ToSymbolLocation());
                     var enrichedLocations = await locations.EnrichWithTextAsync(cancellationToken);
+                    var cursorInfo = GetCursorInfo(request.FilePath, request.Position);
 
                     return new GoToSuccess
                     {
                         Locations = enrichedLocations,
+                        DebugContext = cursorInfo.DebugContext,
+                        SymbolName = cursorInfo.SymbolName,
                     };
                 },
                 cancellationToken
@@ -479,7 +488,7 @@ public class ApplicationService : IApplicationService
         );
 
         // Generate debug context - always include this regardless of success/failure
-        var debugContext = GetCompletionDebugContext(request.FilePath, request.Position);
+        var debugContext = GetCursorContext(request.FilePath, request.Position);
 
         try
         {
@@ -1616,7 +1625,7 @@ public class ApplicationService : IApplicationService
         return true;
     }
 
-    private string GetCompletionDebugContext(string filePath, EditorPosition position)
+    private CursorInfo GetCursorInfo(string filePath, EditorPosition position)
     {
         try
         {
@@ -1631,6 +1640,9 @@ public class ApplicationService : IApplicationService
                 var currentLine = lines[lineIndex];
                 var clampedCharIndex = Math.Max(0, Math.Min(charIndex, currentLine.Length));
 
+                // Extract symbol name at cursor position
+                var symbolName = ExtractSymbolAtPosition(currentLine, clampedCharIndex);
+
                 // Get context around the cursor - look backwards for meaningful context
                 var contextStart = Math.Max(0, clampedCharIndex - 30);
                 var contextEnd = Math.Min(currentLine.Length, clampedCharIndex + 10);
@@ -1644,20 +1656,69 @@ public class ApplicationService : IApplicationService
                 // Trim leading whitespace for cleaner display
                 context = context.TrimStart();
 
-                return $"  Cursor @{position.Line}:{position.Character}\n  {context}";
+                var debugContext = $"  Cursor @{position.Line}:{position.Character}\n  {context}";
+
+                return new CursorInfo
+                {
+                    SymbolName = symbolName,
+                    DebugContext = debugContext
+                };
             }
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Failed to read completion context from {FilePath}:{Line}:{Character}",
+                "Failed to read cursor context from {FilePath}:{Line}:{Character}",
                 filePath,
                 position.Line,
                 position.Character
             );
         }
 
-        return $"  Cursor @{position.Line}:{position.Character}\n  Unable to read context";
+        return new CursorInfo
+        {
+            SymbolName = "unknown",
+            DebugContext = $"  Cursor @{position.Line}:{position.Character}\n  Unable to read context"
+        };
+    }
+
+    private static string ExtractSymbolAtPosition(string line, int position)
+    {
+        if (string.IsNullOrEmpty(line) || position < 0 || position >= line.Length)
+            return "unknown";
+
+        // Find the start of the symbol - go backwards from position
+        var start = position;
+        while (start > 0 && IsSymbolCharacter(line[start - 1]))
+        {
+            start--;
+        }
+
+        // Find the end of the symbol - go forwards from position
+        var end = position;
+        while (end < line.Length && IsSymbolCharacter(line[end]))
+        {
+            end++;
+        }
+
+        if (start < end)
+        {
+            var symbol = line.Substring(start, end - start);
+            return string.IsNullOrWhiteSpace(symbol) ? "unknown" : symbol;
+        }
+
+        return "unknown";
+    }
+
+    private static bool IsSymbolCharacter(char c)
+    {
+        return char.IsLetterOrDigit(c) || c == '_' || c == '<' || c == '>' || c == '.';
+    }
+
+    private string GetCursorContext(string filePath, EditorPosition position)
+    {
+        var cursorInfo = GetCursorInfo(filePath, position);
+        return cursorInfo.DebugContext;
     }
 
     private static string GetRelativeFilePath(string filePath)

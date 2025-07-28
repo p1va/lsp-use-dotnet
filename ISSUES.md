@@ -16,3 +16,5 @@
 - Can we name Get Window Logs to something like get_lsp_messages?
 
 - Helps should print current config rather than an example one
+
+- Rename tool should use TextContentBlock rather than JSON

@@ -81,12 +81,49 @@ public static class GoToDefinitionTool
             var currentDirectory = Directory.GetCurrentDirectory();
             var uri = new Uri(filePath);
             var localPath = uri.LocalPath;
-            return Path.GetRelativePath(currentDirectory, localPath);
+            
+            // Check if the file is within the workspace
+            if (IsWithinWorkspace(localPath, currentDirectory))
+            {
+                return Path.GetRelativePath(currentDirectory, localPath);
+            }
+            
+            // For external files (MetadataAsSource, framework files, etc.), 
+            // return a cleaner version
+            return CleanExternalPath(localPath);
         }
         catch
         {
             return filePath;
         }
+    }
+
+    private static bool IsWithinWorkspace(string filePath, string workspaceRoot)
+    {
+        try
+        {
+            var relativePath = Path.GetRelativePath(workspaceRoot, filePath);
+            // If the relative path starts with "..", it's outside the workspace
+            return !relativePath.StartsWith("..");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string CleanExternalPath(string filePath)
+    {
+        // For MetadataAsSource files, show a cleaner representation
+        if (filePath.Contains("MetadataAsSource"))
+        {
+            var fileName = Path.GetFileName(filePath);
+            var directory = Path.GetFileName(Path.GetDirectoryName(filePath));
+            return $"[Framework] {directory}/{fileName}";
+        }
+        
+        // For other external files, return the full path
+        return filePath;
     }
 
     private static IEnumerable<TextContentBlock> BuildDefinitionsResultText(
