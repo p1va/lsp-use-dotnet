@@ -41,6 +41,14 @@ public record LspProfile
     public string[]? WorkspaceFiles { get; init; }
 
     /// <summary>
+    /// Files to open and keep open during the LSP session to maintain project context.
+    /// Some language servers (like TypeScript) require at least one file to be open
+    /// to enable workspace-wide features like symbol search.
+    /// Example: ["tailwind.config.ts", "vite.config.ts"]
+    /// </summary>
+    public string[]? PreloadFiles { get; init; }
+
+    /// <summary>
     /// Diagnostic settings for this LSP profile.
     /// Controls how diagnostics are obtained from the LSP server.
     /// </summary>

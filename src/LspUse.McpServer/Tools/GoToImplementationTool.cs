@@ -3,8 +3,8 @@ using System.Text;
 using LspUse.Application;
 using LspUse.Application.Models;
 using Microsoft.Extensions.Logging;
-using ModelContextProtocol.Server;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using OneOf;
 
 namespace LspUse.McpServer.Tools;
@@ -54,7 +54,7 @@ public static class GoToImplementationTool
             {
                 var implementations = success.Locations;
                 logger.LogInformation("MCP GoToImplementationTool returning {Count} locations", implementations.Count());
-                
+
                 if (!implementations.Any())
                 {
                     return [new TextContentBlock { Text = $"Found 0 implementations for symbol at {GetRelativeFilePath(file)}:{line}:{character}" }];
@@ -81,12 +81,49 @@ public static class GoToImplementationTool
             var currentDirectory = Directory.GetCurrentDirectory();
             var uri = new Uri(filePath);
             var localPath = uri.LocalPath;
-            return Path.GetRelativePath(currentDirectory, localPath);
+            
+            // Check if the file is within the workspace
+            if (IsWithinWorkspace(localPath, currentDirectory))
+            {
+                return Path.GetRelativePath(currentDirectory, localPath);
+            }
+            
+            // For external files (MetadataAsSource, framework files, etc.), 
+            // return a cleaner version
+            return CleanExternalPath(localPath);
         }
         catch
         {
             return filePath;
         }
+    }
+
+    private static bool IsWithinWorkspace(string filePath, string workspaceRoot)
+    {
+        try
+        {
+            var relativePath = Path.GetRelativePath(workspaceRoot, filePath);
+            // If the relative path starts with "..", it's outside the workspace
+            return !relativePath.StartsWith("..");
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string CleanExternalPath(string filePath)
+    {
+        // For MetadataAsSource files, show a cleaner representation
+        if (filePath.Contains("MetadataAsSource"))
+        {
+            var fileName = Path.GetFileName(filePath);
+            var directory = Path.GetFileName(Path.GetDirectoryName(filePath));
+            return $"[Framework] {directory}/{fileName}";
+        }
+        
+        // For other external files, return the full path
+        return filePath;
     }
 
     private static IEnumerable<TextContentBlock> BuildImplementationsResultText(
@@ -109,25 +146,25 @@ public static class GoToImplementationTool
         {
             var filePath = GetRelativeFilePath(fileGroup.Key);
             var implementationsInFile = fileGroup.OrderBy(i => i.StartLine).ToList();
-            
+
             var fileHeader = $"{filePath} ({implementationsInFile.Count} implementation{(implementationsInFile.Count != 1 ? "s" : "")})";
-            
+
             var sb = new StringBuilder(fileHeader);
-            
+
             foreach (var implementation in implementationsInFile)
             {
                 var line = implementation.StartLine ?? 0; // Already 1-based
                 var character = implementation.StartCharacter ?? 0; // Already 1-based
-                
+
                 sb.AppendLine();
                 sb.Append($"  {line}:{character}");
-                
+
                 if (!string.IsNullOrWhiteSpace(implementation.Text))
                 {
                     sb.Append($" - {implementation.Text.Trim()}");
                 }
             }
-            
+
             yield return new TextContentBlock { Text = sb.ToString() };
         }
     }

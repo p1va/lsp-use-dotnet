@@ -26,22 +26,22 @@ public class WindowLogMessagesToolTests
         services.AddLogging();
 
         // Configure ApplicationService dependencies for testing
-        var testConfig = new LanguageServerProcessConfiguration
+        var testConfig = new LanguageServerConfiguration
         {
             Command = "dotnet",
             Arguments = new[]
             {
                 "test.dll"
             },
-            WorkspacePath = "/tmp"
+            WorkingDirectory = "/tmp"
         };
         services.AddSingleton(Options.Create(testConfig));
 
         // Add notification handlers
-        services.AddSingleton<ILspNotificationHandler, WindowNotificationHandler>()
-            .AddSingleton<ILspNotificationHandler, DiagnosticsNotificationHandler>()
-            .AddSingleton<ILspNotificationHandler, WorkspaceNotificationHandler>()
-            .AddSingleton<ILspNotificationHandler, ClientCapabilityRegistrationHandler>();
+        services.AddSingleton<IRpcLocalTarget, WindowNotificationHandler>()
+            .AddSingleton<IRpcLocalTarget, DiagnosticsNotificationHandler>()
+            .AddSingleton<IRpcLocalTarget, WorkspaceNotificationHandler>()
+            .AddSingleton<IRpcLocalTarget, ClientCapabilityRegistrationHandler>();
 
         // Add ApplicationService
         services.AddSingleton<IApplicationService, ApplicationService>();
